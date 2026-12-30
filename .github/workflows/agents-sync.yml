@@ -26,9 +26,12 @@
 # installation token draws on the installation's OWN budget instead, so the fleet's fetches
 # stop competing with that interactive work. The ceiling rises too: 5,000/hour, +50/hour
 # per repo over 20, capped at 12,500. It is still ONE pool shared by all 64 repos, so the
-# head-SHA change gate in pull-agents (reuse on-disk files when colby-ecosystem has not
-# moved; a 304 conditional request is NOT free, measured 2026-11-18) stacks on top of this
-# and cuts the request count. Both are now built.
+# per-file change gate in pull-agents (one request for the source tree, then each file's
+# remote blob sha against the bytes on disk; a 304 conditional request is NOT free,
+# measured 2026-11-18) stacks on top of this and cuts the request count. Both are built.
+# It replaced a gate on colby-ecosystem's head COMMIT sha, which re-fetched everything
+# whenever the source moved at all -- 25 of the 30 commits before 2026-12-30 touched no
+# synced file, so that was most of them.
 #
 #   Repo VARIABLE (App id is public, not sensitive):
 #     gh variable set COLBY_ECOSYSTEM_APP_ID  --repo <owner>/<repo> --body <app-id>
@@ -212,6 +215,10 @@ jobs:
           if [ -s .agents/ecosystem/MANAGED ]; then
             tr '\n' '\0' < .agents/ecosystem/MANAGED | xargs -0 git add -f --
           fi
+          # Nothing staged means nothing to say. The stamp that used to make this
+          # unreliable — .agents/ecosystem/.synced-sha, rewritten on every run whether or
+          # not a briefing changed — is retired; pull-agents gates per file now, so a run
+          # that changes nothing stages nothing.
           if git diff --cached --quiet; then
             echo "briefings already current"
             exit 0
